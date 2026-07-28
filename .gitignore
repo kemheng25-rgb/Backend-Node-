@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Database
+*.sqlite
+*.sqlite-journal
+data/
+
+# Logs
+logs/
+*.log
+
+# Environment
+.env
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
