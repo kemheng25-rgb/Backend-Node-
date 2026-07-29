@@ -1,6 +1,7 @@
 import httpStatus from 'http-status';
 import userService from '../../../src/services/userService';
 import { prisma } from '../../../src/config/database';
+import otpService from '../../../src/services/otpService';
 
 jest.mock('../../../src/config/database', () => ({
   prisma: {
@@ -14,6 +15,7 @@ jest.mock('../../../src/config/database', () => ({
     },
   },
 }));
+jest.mock('../../../src/services/otpService');
 
 const mockedPrisma = prisma as unknown as {
   user: {
@@ -25,6 +27,7 @@ const mockedPrisma = prisma as unknown as {
     delete: jest.Mock;
   };
 };
+const mockedOtpService = otpService as jest.Mocked<typeof otpService>;
 
 describe('UserService', () => {
   const mockUserData = {
@@ -37,10 +40,12 @@ describe('UserService', () => {
   };
 
   const now = new Date('2026-01-01T00:00:00.000Z');
-  const mockUser = { id: 1, ...mockUserData, createdAt: now, updatedAt: now };
+  const mockUser = { id: 1, ...mockUserData, emailVerified: false, createdAt: now, updatedAt: now };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockedOtpService.createAndSend.mockResolvedValue();
+    mockedOtpService.verify.mockResolvedValue();
   });
 
   describe('create()', () => {
@@ -54,6 +59,15 @@ describe('UserService', () => {
       expect(mockedPrisma.user.create).toHaveBeenCalled();
       expect(result).not.toHaveProperty('password');
       expect(result.email).toBe(mockUserData.email);
+    });
+
+    test('should send an email-verification OTP after creating the user', async () => {
+      mockedPrisma.user.findUnique.mockResolvedValue(null);
+      mockedPrisma.user.create.mockResolvedValue(mockUser);
+
+      await userService.create(mockUserData);
+
+      expect(mockedOtpService.createAndSend).toHaveBeenCalledWith(mockUserData.email, 'EMAIL_VERIFICATION');
     });
 
     test('should hash the password before storing it', async () => {
@@ -172,6 +186,65 @@ describe('UserService', () => {
       mockedPrisma.user.findUnique.mockResolvedValue(null);
 
       await expect(userService.delete(99)).rejects.toMatchObject({
+        statusCode: httpStatus.NOT_FOUND,
+      });
+    });
+  });
+
+  describe('verifyEmail()', () => {
+    test('should verify the OTP and mark the user as verified', async () => {
+      mockedPrisma.user.findUnique.mockResolvedValue(mockUser);
+      mockedPrisma.user.update.mockResolvedValue({ ...mockUser, emailVerified: true });
+
+      const result = await userService.verifyEmail(mockUser.email, '123456');
+
+      expect(mockedOtpService.verify).toHaveBeenCalledWith(mockUser.email, 'EMAIL_VERIFICATION', '123456');
+      expect(mockedPrisma.user.update).toHaveBeenCalledWith({
+        where: { email: mockUser.email },
+        data: { emailVerified: true },
+      });
+      expect(result.emailVerified).toBe(true);
+    });
+
+    test('should short-circuit without re-verifying when already verified', async () => {
+      mockedPrisma.user.findUnique.mockResolvedValue({ ...mockUser, emailVerified: true });
+
+      await userService.verifyEmail(mockUser.email, '123456');
+
+      expect(mockedOtpService.verify).not.toHaveBeenCalled();
+      expect(mockedPrisma.user.update).not.toHaveBeenCalled();
+    });
+
+    test('should throw 404 for an unknown email', async () => {
+      mockedPrisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(userService.verifyEmail('nobody@example.com', '123456')).rejects.toMatchObject({
+        statusCode: httpStatus.NOT_FOUND,
+      });
+    });
+  });
+
+  describe('resendVerification()', () => {
+    test('should send a new verification OTP for an unverified account', async () => {
+      mockedPrisma.user.findUnique.mockResolvedValue(mockUser);
+
+      await userService.resendVerification(mockUser.email);
+
+      expect(mockedOtpService.createAndSend).toHaveBeenCalledWith(mockUser.email, 'EMAIL_VERIFICATION');
+    });
+
+    test('should throw 400 when already verified', async () => {
+      mockedPrisma.user.findUnique.mockResolvedValue({ ...mockUser, emailVerified: true });
+
+      await expect(userService.resendVerification(mockUser.email)).rejects.toMatchObject({
+        statusCode: httpStatus.BAD_REQUEST,
+      });
+    });
+
+    test('should throw 404 for an unknown email', async () => {
+      mockedPrisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(userService.resendVerification('nobody@example.com')).rejects.toMatchObject({
         statusCode: httpStatus.NOT_FOUND,
       });
     });

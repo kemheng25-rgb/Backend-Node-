@@ -10,4 +10,28 @@ const loginSchema = Joi.object({
   }),
 });
 
-export { loginSchema };
+const otpCodeSchema = Joi.string()
+  .length(6)
+  .pattern(/^\d+$/)
+  .required()
+  .description('6-digit one-time code emailed to the user')
+  .messages({
+    'string.length': 'Code must be 6 digits',
+    'string.pattern.base': 'Code must be 6 digits',
+  });
+
+const verifyLoginOtpSchema = Joi.object({
+  email: Joi.string().email().required(),
+  code: otpCodeSchema,
+});
+
+const verifyEmailSchema = Joi.object({
+  email: Joi.string().email().required(),
+  code: otpCodeSchema,
+});
+
+const resendVerificationSchema = Joi.object({
+  email: Joi.string().email().required(),
+});
+
+export { loginSchema, verifyLoginOtpSchema, verifyEmailSchema, resendVerificationSchema };

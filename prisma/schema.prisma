@@ -16,15 +16,35 @@ enum UserStatus {
 }
 
 model User {
-  id        Int        @id @default(autoincrement())
-  name      String     @db.VarChar(100)
-  email     String     @unique @db.VarChar(150)
-  phone     String     @db.VarChar(20)
-  age       Int
-  status    UserStatus @default(ACTIVE)
-  password  String     @db.VarChar(200)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id            Int        @id @default(autoincrement())
+  name          String     @db.VarChar(100)
+  email         String     @unique @db.VarChar(150)
+  phone         String     @db.VarChar(20)
+  age           Int
+  status        UserStatus @default(ACTIVE)
+  password      String     @db.VarChar(200)
+  emailVerified Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   @@map("users")
+}
+
+enum OtpPurpose {
+  LOGIN
+  EMAIL_VERIFICATION
+}
+
+model Otp {
+  id         Int        @id @default(autoincrement())
+  email      String     @db.VarChar(150)
+  purpose    OtpPurpose
+  codeHash   String     @db.VarChar(200)
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([email, purpose])
+  @@map("otps")
 }

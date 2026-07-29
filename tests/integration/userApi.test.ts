@@ -1,11 +1,26 @@
 import request from 'supertest';
 import express, { Express } from 'express';
 import { errorHandler } from '../../src/middlewares/errorHandler';
+import { sendMail } from '../../src/utils/mailer';
 
 // We test the full stack against the real (Postgres) test database — see
 // tests/globalSetup.js — using a lightweight express app with real middleware.
 // Config-dependent modules are require()'d inside beforeAll rather than
 // statically imported, consistent with how the app itself defers reading env.
+// The mailer is mocked so no real emails are ever sent in tests; OTP codes are
+// pulled out of the captured email body instead.
+
+jest.mock('../../src/utils/mailer');
+
+const mockedSendMail = sendMail as jest.Mock;
+
+function lastOtpCodeFor(email: string): string {
+  const calls = mockedSendMail.mock.calls.filter(([opts]) => opts.to === email);
+  const lastCall = calls[calls.length - 1];
+  const match = /\b(\d{6})\b/.exec(lastCall[0].text);
+  if (!match) throw new Error(`No OTP code found in email sent to ${email}`);
+  return match[1];
+}
 
 describe('User API Integration', () => {
   let app: Express;
@@ -20,16 +35,25 @@ describe('User API Integration', () => {
     ...overrides,
   });
 
-  async function registerAndLogin(overrides: Record<string, unknown> = {}) {
+  async function registerVerifyAndLogin(overrides: Record<string, unknown> = {}) {
     const email = (overrides.email as string) || `user${Date.now()}${Math.random()}@test.com`;
     const password = (overrides.password as string) || 'password123';
+
     const create = await request(app)
       .post('/api/v1/users')
       .send(newUser({ ...overrides, email, password }));
 
-    const login = await request(app).post('/api/v1/auth/login').send({ email, password });
+    await request(app)
+      .post('/api/v1/auth/verify-email')
+      .send({ email, code: lastOtpCodeFor(email) });
 
-    return { user: create.body.data, token: login.body.data.token };
+    await request(app).post('/api/v1/auth/login').send({ email, password });
+
+    const verifyOtp = await request(app)
+      .post('/api/v1/auth/verify-login-otp')
+      .send({ email, code: lastOtpCodeFor(email) });
+
+    return { user: create.body.data, token: verifyOtp.body.data.token };
   }
 
   beforeAll(async () => {
@@ -42,6 +66,7 @@ describe('User API Integration', () => {
     const registerRoutes = require('../../src/routes').default;
 
     await connectDatabase();
+    await prisma.otp.deleteMany();
     await prisma.user.deleteMany();
     registerRoutes(app);
     app.use(errorHandler);
@@ -54,14 +79,23 @@ describe('User API Integration', () => {
   });
 
   describe('POST /api/v1/users', () => {
-    test('should create a user and return 201 wrapped in data, without the password', async () => {
+    test('should create an unverified user and return 201 wrapped in data, without the password', async () => {
       const res = await request(app).post('/api/v1/users').send(newUser());
 
       expect(res.status).toBe(201);
       expect(res.body.data).toHaveProperty('id');
       expect(res.body.data.name).toBe('Alice');
       expect(res.body.data.email).toBe('alice@test.com');
+      expect(res.body.data.emailVerified).toBe(false);
       expect(res.body.data).not.toHaveProperty('password');
+    });
+
+    test('should email a verification OTP on registration', async () => {
+      await request(app).post('/api/v1/users').send(newUser({ email: 'otpcheck@test.com' }));
+
+      expect(mockedSendMail).toHaveBeenCalledWith(
+        expect.objectContaining({ to: 'otpcheck@test.com', subject: expect.stringMatching(/verify/i) })
+      );
     });
 
     test('should return 400 on invalid input', async () => {
@@ -78,6 +112,29 @@ describe('User API Integration', () => {
       const res = await request(app).post('/api/v1/users').send(newUser({ email: 'dup@test.com' }));
 
       expect(res.status).toBe(409);
+    });
+  });
+
+  describe('POST /api/v1/auth/verify-email', () => {
+    test('should verify the account and allow it to log in afterwards', async () => {
+      const email = 'verifyme@test.com';
+      await request(app).post('/api/v1/users').send(newUser({ email }));
+
+      const verify = await request(app)
+        .post('/api/v1/auth/verify-email')
+        .send({ email, code: lastOtpCodeFor(email) });
+
+      expect(verify.status).toBe(200);
+      expect(verify.body.data.emailVerified).toBe(true);
+    });
+
+    test('should return 401 for a wrong code', async () => {
+      const email = 'wrongcode@test.com';
+      await request(app).post('/api/v1/users').send(newUser({ email }));
+
+      const res = await request(app).post('/api/v1/auth/verify-email').send({ email, code: '000000' });
+
+      expect(res.status).toBe(401);
     });
   });
 
@@ -150,7 +207,7 @@ describe('User API Integration', () => {
     });
 
     test('should update a user when authenticated', async () => {
-      const { user, token } = await registerAndLogin({ email: 'charlie@test.com' });
+      const { user, token } = await registerVerifyAndLogin({ email: 'charlie@test.com' });
 
       const res = await request(app)
         .put(`/api/v1/users/${user.id}`)
@@ -164,7 +221,7 @@ describe('User API Integration', () => {
     });
 
     test('should return 400 when the body is empty', async () => {
-      const { user, token } = await registerAndLogin({ email: 'empty@test.com' });
+      const { user, token } = await registerVerifyAndLogin({ email: 'empty@test.com' });
 
       const res = await request(app)
         .put(`/api/v1/users/${user.id}`)
@@ -185,7 +242,7 @@ describe('User API Integration', () => {
     });
 
     test('should delete a user when authenticated', async () => {
-      const { user, token } = await registerAndLogin({ email: 'delete@test.com' });
+      const { user, token } = await registerVerifyAndLogin({ email: 'delete@test.com' });
 
       const res = await request(app)
         .delete(`/api/v1/users/${user.id}`)

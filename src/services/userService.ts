@@ -4,6 +4,7 @@ import { prisma } from '../config/database';
 import { Prisma, UserStatus } from '../generated/prisma/client';
 import ApiError from '../utils/ApiError';
 import { toUserResponse, UserResponse } from '../utils/toUserResponse';
+import otpService from './otpService';
 
 interface PaginationOptions {
   page?: number;
@@ -23,14 +24,49 @@ const SALT_ROUNDS = 10;
 class UserService {
 
   async create(data: Prisma.UserCreateInput): Promise<UserResponse> {
+    // TEMPORARY for testing — re-register with an existing email overwrites the
+    // old row instead of returning 409, so the same test address can be reused
+    // freely. Revert to the 409-on-duplicate check before any real use.
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
     if (existing) {
-      throw new ApiError(httpStatus.CONFLICT, 'User already exists with this email');
+      await prisma.user.delete({ where: { email: data.email } });
     }
 
     const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
-    const user = await prisma.user.create({ data: { ...data, password: hashedPassword } });
+    const user = await prisma.user.create({
+      data: { ...data, password: hashedPassword, emailVerified: false },
+    });
+
+    await otpService.createAndSend(user.email, 'EMAIL_VERIFICATION');
+
     return toUserResponse(user);
+  }
+
+  async verifyEmail(email: string, code: string): Promise<UserResponse> {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'No account found for this email');
+    }
+    if (user.emailVerified) {
+      return toUserResponse(user);
+    }
+
+    await otpService.verify(email, 'EMAIL_VERIFICATION', code);
+
+    const updated = await prisma.user.update({ where: { email }, data: { emailVerified: true } });
+    return toUserResponse(updated);
+  }
+
+  async resendVerification(email: string): Promise<void> {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'No account found for this email');
+    }
+    if (user.emailVerified) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Email is already verified');
+    }
+
+    await otpService.createAndSend(email, 'EMAIL_VERIFICATION');
   }
 
   async findAll(

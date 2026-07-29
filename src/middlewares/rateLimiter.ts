@@ -11,20 +11,27 @@ const limitHandler: Options['handler'] = (_req: Request, res: Response) => {
   });
 };
 
+// Skipped under test: rate limiting lives here (the single source of truth)
+// rather than at each call site, so no route wiring can forget to gate it off
+// and start throttling an automated test run.
+const skipInTest = (): boolean => config.nodeEnv === 'test';
+
 const apiLimiter = rateLimit({
   windowMs: config.rateLimit.windowMs,
   max: config.rateLimit.max,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: skipInTest,
   handler: limitHandler,
 });
 
-// Stricter limit on login to slow down credential-stuffing/brute-force attempts.
+// Stricter limit on login/OTP endpoints to slow down credential-stuffing/OTP-guessing attacks.
 const authLimiter = rateLimit({
   windowMs: config.rateLimit.windowMs,
   max: config.rateLimit.authMax,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: skipInTest,
   handler: limitHandler,
 });
 

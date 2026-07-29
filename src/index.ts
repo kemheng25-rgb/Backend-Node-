@@ -1,9 +1,7 @@
-import path from 'path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
-import swaggerJsdoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 
 import config from './config/environment';
@@ -13,6 +11,7 @@ import { apiLimiter } from './middlewares/rateLimiter';
 import ApiError from './utils/ApiError';
 import logger from './utils/logger';
 import registerRoutes from './routes';
+import { buildOpenApiPaths } from './utils/buildOpenApiPaths';
 import httpStatus from 'http-status';
 
 // ──────────────────────────────────────────────
@@ -37,113 +36,136 @@ if (config.nodeEnv === 'development') {
 }
 
 // ──────────────────────────────────────────────
-// Swagger / OpenAPI
+// Swagger / OpenAPI — built entirely from route metadata registered via
+// defineRoute() (see utils/apiRegistry.ts), which derives request schemas
+// directly from the same Joi validators used at runtime. No file scanning,
+// no hand-written per-route docs to fall out of sync.
 // ──────────────────────────────────────────────
-const swaggerSpec = swaggerJsdoc({
-  definition: {
-    openapi: '3.0.0',
-    info: {
-      title: 'Demo API',
-      version: '1.0.0',
-      description: 'REST API for User management – Node.js + Express',
-      contact: { name: 'Developer', email: 'dev@example.com' },
+const swaggerSpec = {
+  openapi: '3.0.0',
+  info: {
+    title: 'Demo API',
+    version: '1.0.0',
+    description: 'REST API for User management – Node.js + Express',
+    contact: { name: 'Developer', email: 'dev@example.com' },
+  },
+  servers: [{ url: `http://localhost:${config.port}` }],
+  components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+      },
     },
-    servers: [{ url: `http://localhost:${config.port}` }],
-    components: {
-      securitySchemes: {
-        bearerAuth: {
-          type: 'http',
-          scheme: 'bearer',
-          bearerFormat: 'JWT',
+    schemas: {
+      UserResponse: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          name: { type: 'string' },
+          email: { type: 'string' },
+          phone: { type: 'string' },
+          age: { type: 'integer' },
+          status: { type: 'string' },
+          emailVerified: { type: 'boolean' },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
         },
       },
-      schemas: {
-        UserRequest: {
-          type: 'object',
-          required: ['name', 'email', 'phone', 'age', 'status', 'password'],
-          properties: {
-            name: { type: 'string', minLength: 2, maxLength: 100 },
-            email: { type: 'string', format: 'email' },
-            phone: { type: 'string', pattern: '^\\+?[1-9]\\d{1,14}$' },
-            age: { type: 'integer', minimum: 0, maximum: 150 },
-            status: { type: 'string', enum: ['ACTIVE', 'INACTIVE', 'BANNED'] },
-            password: { type: 'string', format: 'password', minLength: 8 },
-          },
+      UserResponseEnvelope: {
+        type: 'object',
+        properties: {
+          data: { $ref: '#/components/schemas/UserResponse' },
         },
-        UserUpdateRequest: {
-          type: 'object',
-          description: 'Same fields as UserRequest, all optional — at least one required',
-          properties: {
-            name: { type: 'string', minLength: 2, maxLength: 100 },
-            email: { type: 'string', format: 'email' },
-            phone: { type: 'string', pattern: '^\\+?[1-9]\\d{1,14}$' },
-            age: { type: 'integer', minimum: 0, maximum: 150 },
-            status: { type: 'string', enum: ['ACTIVE', 'INACTIVE', 'BANNED'] },
-            password: { type: 'string', format: 'password', minLength: 8 },
-          },
-        },
-        UserResponse: {
-          type: 'object',
-          properties: {
-            id: { type: 'integer' },
-            name: { type: 'string' },
-            email: { type: 'string' },
-            phone: { type: 'string' },
-            age: { type: 'integer' },
-            status: { type: 'string' },
-            createdAt: { type: 'string', format: 'date-time' },
-            updatedAt: { type: 'string', format: 'date-time' },
-          },
-        },
-        PaginatedUsers: {
-          type: 'object',
-          properties: {
-            data: { type: 'array', items: { $ref: '#/components/schemas/UserResponse' } },
-            meta: {
-              type: 'object',
-              properties: {
-                page: { type: 'integer' },
-                limit: { type: 'integer' },
-                total: { type: 'integer' },
-                totalPages: { type: 'integer' },
-              },
+      },
+      PaginatedUsers: {
+        type: 'object',
+        properties: {
+          data: { type: 'array', items: { $ref: '#/components/schemas/UserResponse' } },
+          meta: {
+            type: 'object',
+            properties: {
+              page: { type: 'integer' },
+              limit: { type: 'integer' },
+              total: { type: 'integer' },
+              totalPages: { type: 'integer' },
             },
           },
         },
-        LoginRequest: {
-          type: 'object',
-          required: ['email', 'password'],
-          properties: {
-            email: { type: 'string', format: 'email' },
-            password: { type: 'string' },
-          },
-        },
-        LoginResponse: {
-          type: 'object',
-          properties: {
-            data: {
-              type: 'object',
-              properties: {
-                token: { type: 'string' },
-                user: { $ref: '#/components/schemas/UserResponse' },
-              },
+      },
+      LoginResponse: {
+        type: 'object',
+        properties: {
+          data: {
+            type: 'object',
+            properties: {
+              token: { type: 'string' },
+              user: { $ref: '#/components/schemas/UserResponse' },
             },
           },
         },
-        ErrorResponse: {
-          type: 'object',
-          properties: {
-            status: { type: 'integer' },
-            message: { type: 'string' },
-            errors: { type: 'array', items: { type: 'string' } },
-            timestamp: { type: 'string', format: 'date-time' },
+      },
+      ErrorResponse: {
+        type: 'object',
+        properties: {
+          status: { type: 'integer' },
+          message: { type: 'string' },
+          errors: { type: 'array', items: { type: 'string' } },
+          timestamp: { type: 'string', format: 'date-time' },
+        },
+      },
+      OtpRequiredResponse: {
+        type: 'object',
+        properties: {
+          data: {
+            type: 'object',
+            properties: {
+              otpRequired: { type: 'boolean', example: true },
+              message: { type: 'string' },
+            },
+          },
+        },
+      },
+      MessageResponse: {
+        type: 'object',
+        properties: {
+          data: {
+            type: 'object',
+            properties: {
+              message: { type: 'string' },
+            },
           },
         },
       },
     },
   },
-  apis: [path.join(__dirname, 'routes', '*.{ts,js}')],
-});
+  paths: {
+    ...buildOpenApiPaths(),
+    '/health': {
+      get: {
+        summary: 'Health check',
+        tags: ['Health'],
+        responses: {
+          200: {
+            description: 'Service is healthy',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'OK' },
+                    timestamp: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+};
 
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 app.get('/swagger.json', (_req, res) => res.json(swaggerSpec));
@@ -153,23 +175,7 @@ app.get('/swagger.json', (_req, res) => res.json(swaggerSpec));
 // ──────────────────────────────────────────────
 registerRoutes(app);
 
-/**
- * @swagger
- * /health:
- *   get:
- *     summary: Health check
- *     tags: [Health]
- *     responses:
- *       200:
- *         description: Service is healthy
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 status: { type: string, example: OK }
- *                 timestamp: { type: string, format: date-time }
- */
+// Documented directly in the paths object above (see swaggerSpec.paths['/health'])
 app.get('/health', (_req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
