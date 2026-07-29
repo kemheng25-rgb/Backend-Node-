@@ -6,19 +6,16 @@ describe('Auth API Integration', () => {
   let app: Express;
 
   beforeAll(async () => {
-    process.env.NODE_ENV = 'test';
-    process.env.DB_STORAGE = ':memory:';
-
     app = express();
     app.use(express.json());
 
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { connectDatabase, sequelize } = require('../../src/config/database');
+    const { connectDatabase, prisma } = require('../../src/config/database');
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const registerRoutes = require('../../src/routes').default;
 
     await connectDatabase();
-    await sequelize.sync({ force: true });
+    await prisma.user.deleteMany();
     registerRoutes(app);
     app.use(errorHandler);
 
@@ -34,8 +31,8 @@ describe('Auth API Integration', () => {
 
   afterAll(async () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { sequelize } = require('../../src/config/database');
-    await sequelize.close();
+    const { prisma } = require('../../src/config/database');
+    await prisma.$disconnect();
   });
 
   test('should log in with valid credentials and return a token', async () => {

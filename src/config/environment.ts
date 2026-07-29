@@ -1,11 +1,15 @@
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
-import type { Dialect } from 'sequelize';
 
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 const nodeEnv = process.env.NODE_ENV || 'development';
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error('DATABASE_URL environment variable is required');
+}
 
 let jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret) {
@@ -19,15 +23,7 @@ if (!jwtSecret) {
 export interface Config {
   port: number;
   nodeEnv: string;
-  db: {
-    dialect: Dialect;
-    storage: string;
-    host: string;
-    port: number;
-    database: string;
-    username: string;
-    password: string;
-  };
+  databaseUrl: string;
   jwt: {
     secret: string;
     expiresIn: string;
@@ -42,16 +38,7 @@ export interface Config {
 const config: Config = {
   port: parseInt(process.env.PORT || '', 10) || 3000,
   nodeEnv,
-
-  db: {
-    dialect: (process.env.DB_DIALECT as Dialect) || 'sqlite',
-    storage: process.env.DB_STORAGE || './data/database.sqlite',
-    host: process.env.DB_HOST || 'localhost',
-    port: parseInt(process.env.DB_PORT || '', 10) || 5432,
-    database: process.env.DB_NAME || 'demodb',
-    username: process.env.DB_USER || 'postgres',
-    password: process.env.DB_PASSWORD || 'postgres',
-  },
+  databaseUrl,
 
   jwt: {
     secret: jwtSecret,

@@ -8,12 +8,8 @@ services:
       - "3000:3000"
     environment:
       - NODE_ENV=production
-      - DB_DIALECT=postgres
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_NAME=demodb
-      - DB_USER=postgres
-      - DB_PASSWORD=postgres
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/demodb?schema=public
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set}
     depends_on:
       db:
         condition: service_healthy

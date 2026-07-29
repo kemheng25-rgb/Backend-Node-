@@ -1,9 +1,13 @@
-# ---- Build Stage: compile TypeScript ----
+# ---- Build Stage: generate Prisma Client, compile TypeScript ----
 FROM node:20-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
 RUN npm ci
+
+COPY prisma ./prisma
+COPY prisma.config.ts ./
+RUN npx prisma generate
 
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
@@ -23,13 +27,12 @@ WORKDIR /app
 # Create non-root user
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-# Copy production deps & compiled output
+# Copy production deps & compiled output (dist/ includes the compiled Prisma
+# Client, generated as plain .ts under src/generated and built like any other
+# source file — no separate node_modules/.prisma artifact to copy).
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY package.json ./
-
-# Create data directory for SQLite
-RUN mkdir -p /app/data && chown -R appuser:appgroup /app/data
 
 EXPOSE 3000
 

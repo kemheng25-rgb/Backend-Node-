@@ -2,10 +2,10 @@ import request from 'supertest';
 import express, { Express } from 'express';
 import { errorHandler } from '../../src/middlewares/errorHandler';
 
-// We test the full stack using an in-memory SQLite
-// and a lightweight express app with real middleware.
-// Config-dependent modules are require()'d inside beforeAll (after env vars are
-// set) rather than statically imported, so they pick up the test DB/env.
+// We test the full stack against the real (Postgres) test database — see
+// tests/globalSetup.js — using a lightweight express app with real middleware.
+// Config-dependent modules are require()'d inside beforeAll rather than
+// statically imported, consistent with how the app itself defers reading env.
 
 describe('User API Integration', () => {
   let app: Express;
@@ -33,27 +33,24 @@ describe('User API Integration', () => {
   }
 
   beforeAll(async () => {
-    process.env.NODE_ENV = 'test';
-    process.env.DB_STORAGE = ':memory:';
-
     app = express();
     app.use(express.json());
 
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { connectDatabase, sequelize } = require('../../src/config/database');
+    const { connectDatabase, prisma } = require('../../src/config/database');
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const registerRoutes = require('../../src/routes').default;
 
     await connectDatabase();
-    await sequelize.sync({ force: true });
+    await prisma.user.deleteMany();
     registerRoutes(app);
     app.use(errorHandler);
   });
 
   afterAll(async () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { sequelize } = require('../../src/config/database');
-    await sequelize.close();
+    const { prisma } = require('../../src/config/database');
+    await prisma.$disconnect();
   });
 
   describe('POST /api/v1/users', () => {

@@ -1,6 +1,9 @@
 import httpStatus from 'http-status';
-import User, { UserCreationAttributes, UserResponse, UserStatus } from '../models/User';
+import bcrypt from 'bcryptjs';
+import { prisma } from '../config/database';
+import { Prisma, UserStatus } from '../generated/prisma/client';
 import ApiError from '../utils/ApiError';
+import { toUserResponse, UserResponse } from '../utils/toUserResponse';
 
 interface PaginationOptions {
   page?: number;
@@ -15,15 +18,19 @@ interface PaginatedResult<T> {
   totalPages: number;
 }
 
+const SALT_ROUNDS = 10;
+
 class UserService {
 
-  async create(userData: UserCreationAttributes): Promise<UserResponse> {
-    const existing = await User.findOne({ where: { email: userData.email } });
+  async create(data: Prisma.UserCreateInput): Promise<UserResponse> {
+    const existing = await prisma.user.findUnique({ where: { email: data.email } });
     if (existing) {
       throw new ApiError(httpStatus.CONFLICT, 'User already exists with this email');
     }
-    const user = await User.create(userData);
-    return user.toJSON();
+
+    const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
+    const user = await prisma.user.create({ data: { ...data, password: hashedPassword } });
+    return toUserResponse(user);
   }
 
   async findAll(
@@ -31,56 +38,63 @@ class UserService {
     { page = 1, limit = 20 }: PaginationOptions = {}
   ): Promise<PaginatedResult<UserResponse>> {
     const where = status ? { status } : {};
-    const offset = (page - 1) * limit;
 
-    const { rows, count } = await User.findAndCountAll({
-      where,
-      order: [['createdAt', 'DESC']],
-      limit,
-      offset,
-    });
+    const [rows, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      prisma.user.count({ where }),
+    ]);
 
     return {
-      items: rows.map((u) => u.toJSON()),
-      total: count,
+      items: rows.map(toUserResponse),
+      total,
       page,
       limit,
-      totalPages: Math.ceil(count / limit) || 0,
+      totalPages: Math.ceil(total / limit) || 0,
     };
   }
 
   async findById(id: number): Promise<UserResponse> {
-    const user = await User.findByPk(id);
+    const user = await prisma.user.findUnique({ where: { id } });
     if (!user) {
       throw new ApiError(httpStatus.NOT_FOUND, `User not found with id: ${id}`);
     }
-    return user.toJSON();
+    return toUserResponse(user);
   }
 
-  async update(id: number, userData: Partial<UserCreationAttributes>): Promise<UserResponse> {
-    const user = await User.findByPk(id);
+  async update(id: number, data: Prisma.UserUpdateInput): Promise<UserResponse> {
+    const user = await prisma.user.findUnique({ where: { id } });
     if (!user) {
       throw new ApiError(httpStatus.NOT_FOUND, `User not found with id: ${id}`);
     }
 
     // If email changed, check uniqueness
-    if (userData.email && userData.email !== user.email) {
-      const existing = await User.findOne({ where: { email: userData.email } });
+    if (typeof data.email === 'string' && data.email !== user.email) {
+      const existing = await prisma.user.findUnique({ where: { email: data.email } });
       if (existing) {
         throw new ApiError(httpStatus.CONFLICT, 'Email already in use');
       }
     }
 
-    await user.update(userData);
-    return user.toJSON();
+    const updateData: Prisma.UserUpdateInput = { ...data };
+    if (typeof updateData.password === 'string') {
+      updateData.password = await bcrypt.hash(updateData.password, SALT_ROUNDS);
+    }
+
+    const updated = await prisma.user.update({ where: { id }, data: updateData });
+    return toUserResponse(updated);
   }
 
   async delete(id: number): Promise<void> {
-    const user = await User.findByPk(id);
+    const user = await prisma.user.findUnique({ where: { id } });
     if (!user) {
       throw new ApiError(httpStatus.NOT_FOUND, `User not found with id: ${id}`);
     }
-    await user.destroy();
+    await prisma.user.delete({ where: { id } });
   }
 }
 

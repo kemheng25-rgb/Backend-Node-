@@ -19,6 +19,8 @@ describe('UserController', () => {
     phone: '+123456789',
     age: 30,
     status: 'ACTIVE' as const,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
   };
 
   beforeEach(() => {

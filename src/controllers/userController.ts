@@ -1,13 +1,13 @@
 import { RequestHandler } from 'express';
 import httpStatus from 'http-status';
 import userService from '../services/userService';
-import { UserCreationAttributes, UserStatus } from '../models/User';
+import { Prisma, UserStatus } from '../generated/prisma/client';
 
 class UserController {
 
   create: RequestHandler = async (req, res, next) => {
     try {
-      const user = await userService.create(req.body as UserCreationAttributes);
+      const user = await userService.create(req.body as Prisma.UserCreateInput);
       res.status(httpStatus.CREATED).json({ data: user });
     } catch (err) {
       next(err);
@@ -38,7 +38,7 @@ class UserController {
 
   update: RequestHandler = async (req, res, next) => {
     try {
-      const user = await userService.update(Number(req.params.id), req.body as Partial<UserCreationAttributes>);
+      const user = await userService.update(Number(req.params.id), req.body as Prisma.UserUpdateInput);
       res.status(httpStatus.OK).json({ data: user });
     } catch (err) {
       next(err);

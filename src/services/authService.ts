@@ -1,8 +1,10 @@
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
 import httpStatus from 'http-status';
-import User, { UserResponse } from '../models/User';
+import { prisma } from '../config/database';
 import ApiError from '../utils/ApiError';
 import config from '../config/environment';
+import { toUserResponse, UserResponse } from '../utils/toUserResponse';
 
 interface LoginResult {
   token: string;
@@ -12,8 +14,8 @@ interface LoginResult {
 class AuthService {
 
   async login(email: string, password: string): Promise<LoginResult> {
-    const user = await User.findOne({ where: { email } });
-    if (!user || !(await user.comparePassword(password))) {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user || !(await bcrypt.compare(password, user.password))) {
       throw new ApiError(httpStatus.UNAUTHORIZED, 'Invalid email or password');
     }
 
@@ -21,7 +23,7 @@ class AuthService {
       expiresIn: config.jwt.expiresIn,
     } as jwt.SignOptions);
 
-    return { token, user: user.toJSON() };
+    return { token, user: toUserResponse(user) };
   }
 }
 

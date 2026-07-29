@@ -25,7 +25,16 @@ describe('AuthController', () => {
   test('should return 200 with token and user on success', async () => {
     const result = {
       token: 'signed.jwt.token',
-      user: { id: 1, name: 'Alice', email: 'alice@e.com', phone: '+123', age: 30, status: 'ACTIVE' as const },
+      user: {
+        id: 1,
+        name: 'Alice',
+        email: 'alice@e.com',
+        phone: '+123',
+        age: 30,
+        status: 'ACTIVE' as const,
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
     };
     mockedAuthService.login.mockResolvedValue(result);
 

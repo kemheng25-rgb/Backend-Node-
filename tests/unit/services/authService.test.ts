@@ -1,13 +1,22 @@
 import httpStatus from 'http-status';
 import jwt from 'jsonwebtoken';
-import User from '../../../src/models/User';
+import bcrypt from 'bcryptjs';
 import authService from '../../../src/services/authService';
+import { prisma } from '../../../src/config/database';
 
-jest.mock('../../../src/models/User');
+jest.mock('../../../src/config/database', () => ({
+  prisma: {
+    user: {
+      findUnique: jest.fn(),
+    },
+  },
+}));
 jest.mock('jsonwebtoken');
+jest.mock('bcryptjs');
 
-const MockedUser = User as jest.MockedClass<typeof User>;
+const mockedPrisma = prisma as unknown as { user: { findUnique: jest.Mock } };
 const mockedJwt = jwt as jest.Mocked<typeof jwt>;
+const mockedBcrypt = bcrypt as jest.Mocked<typeof bcrypt>;
 
 describe('AuthService', () => {
   beforeEach(() => {
@@ -18,20 +27,27 @@ describe('AuthService', () => {
     const mockUser = {
       id: 1,
       email: 'alice@example.com',
-      comparePassword: jest.fn().mockResolvedValue(true),
-      toJSON: () => ({ id: 1, email: 'alice@example.com' }),
+      password: 'hashed-password',
+      name: 'Alice',
+      phone: '+123',
+      age: 30,
+      status: 'ACTIVE',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     };
-    (MockedUser.findOne as jest.Mock).mockResolvedValue(mockUser);
+    mockedPrisma.user.findUnique.mockResolvedValue(mockUser);
+    (mockedBcrypt.compare as jest.Mock).mockResolvedValue(true);
     (mockedJwt.sign as jest.Mock).mockReturnValue('signed.jwt.token');
 
     const result = await authService.login('alice@example.com', 'password123');
 
-    expect(mockUser.comparePassword).toHaveBeenCalledWith('password123');
-    expect(result).toEqual({ token: 'signed.jwt.token', user: { id: 1, email: 'alice@example.com' } });
+    expect(mockedBcrypt.compare).toHaveBeenCalledWith('password123', 'hashed-password');
+    expect(result.token).toBe('signed.jwt.token');
+    expect(result.user).not.toHaveProperty('password');
   });
 
   test('should throw 401 when the user does not exist', async () => {
-    (MockedUser.findOne as jest.Mock).mockResolvedValue(null);
+    mockedPrisma.user.findUnique.mockResolvedValue(null);
 
     await expect(authService.login('nobody@example.com', 'password123')).rejects.toMatchObject({
       statusCode: httpStatus.UNAUTHORIZED,
@@ -39,12 +55,12 @@ describe('AuthService', () => {
   });
 
   test('should throw 401 when the password is wrong', async () => {
-    const mockUser = {
+    mockedPrisma.user.findUnique.mockResolvedValue({
       id: 1,
       email: 'alice@example.com',
-      comparePassword: jest.fn().mockResolvedValue(false),
-    };
-    (MockedUser.findOne as jest.Mock).mockResolvedValue(mockUser);
+      password: 'hashed-password',
+    });
+    (mockedBcrypt.compare as jest.Mock).mockResolvedValue(false);
 
     await expect(authService.login('alice@example.com', 'wrong')).rejects.toMatchObject({
       statusCode: httpStatus.UNAUTHORIZED,

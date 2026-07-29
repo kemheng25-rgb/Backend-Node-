@@ -7,9 +7,10 @@ dist/
 # Test coverage
 coverage/
 
-# Database
-*.sqlite
-*.sqlite-journal
+# Prisma generated client (regenerate via `npm run prisma:generate`)
+src/generated/
+
+# Leftover from the pre-Prisma sqlite setup — no longer used
 data/
 
 # Logs
