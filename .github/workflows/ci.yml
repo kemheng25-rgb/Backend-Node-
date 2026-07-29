@@ -49,11 +49,17 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci --production
+        run: npm ci
+
+      - name: Compile TypeScript
+        run: npm run build
+
+      - name: Prune to production dependencies
+        run: npm prune --omit=dev
 
       - name: Create build artifact
         run: |
-          tar -czf app.tar.gz src node_modules package.json
+          tar -czf app.tar.gz dist node_modules package.json
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

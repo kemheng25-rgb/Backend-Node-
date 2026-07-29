@@ -1,6 +1,12 @@
 # Dependencies
 node_modules/
 
+# Build output
+dist/
+
+# Test coverage
+coverage/
+
 # Database
 *.sqlite
 *.sqlite-journal

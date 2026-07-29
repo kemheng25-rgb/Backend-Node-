@@ -1,5 +1,6 @@
 stages:
   - test
+  - build
 
 lint:
   stage: test
@@ -7,3 +8,18 @@ lint:
   script:
     - npm ci
     - npm run lint
+
+test:
+  stage: test
+  image: node:20
+  script:
+    - npm ci
+    - npm test
+
+build:
+  stage: build
+  image: node:20
+  needs: ["test"]
+  script:
+    - npm ci
+    - npm run build

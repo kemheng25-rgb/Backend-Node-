@@ -1,11 +1,13 @@
 module.exports = {
+  preset: 'ts-jest',
   testEnvironment: 'node',
   roots: ['<rootDir>/tests'],
-  testMatch: ['**/*.test.js'],
+  testMatch: ['**/*.test.ts'],
+  setupFiles: ['<rootDir>/tests/setupEnv.ts'],
   collectCoverageFrom: [
-    'src/**/*.js',
-    '!src/index.js',
+    'src/**/*.ts',
     '!src/config/**',
+    '!src/utils/logger.ts',
   ],
   coverageThreshold: {
     global: {
